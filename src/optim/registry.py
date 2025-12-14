@@ -1,0 +1,6 @@
+from __future__ import annotations
+
+from src.core.registry import Registry
+
+OPTIM_REGISTRY = Registry(items={})
+

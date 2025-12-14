@@ -1,0 +1,255 @@
+dataset:
+  meta_json_path: D:/csi_comp_new/src/data/meta.json
+  train_lmdb_path: D:/cdl_lmdb/CDL_train
+  valid_lmdb_path: D:/cdl_lmdb/CDL_valid
+  train_dataset:
+    - channel: CDL_A
+      DS: 100
+      layer: [0,1,2,3]
+#    - channel: CDL_A
+#      DS: 300
+#      layer: [0,1,2,3]
+  valid_dataset:
+    - channel: CDL_A
+      DS: 100
+      layer: [0,1,2,3]
+#    - channel: CDL_A
+#      DS: 300
+#      layer: [0,1,2,3]
+
+train_cfg:
+  gpu_idx: 0
+  epoch: 4
+  seed: 42
+  use_amp:
+    train: true
+    eval: false
+  iter_print: 1
+  check_valid_epoch: 1
+  train_dataloader:
+    batch_size: 512
+    shuffle: true
+    num_workers: 0
+    pin_memory: true
+    persistent_workers: false
+    prefetch_factor: null
+  valid_dataloader:
+    batch_size: 512
+    shuffle: false
+    num_workers: 0
+    pin_memory: true
+    persistent_workers: false
+    prefetch_factor: null
+
+optim:
+  name: AdamW
+  args:
+    lr: 0.001
+    betas: [0.9, 0.999]
+    eps: 1.0e-8
+    weight_decay: 0.01
+
+scheduler:
+  name: WarmupCosine
+  args:
+    warmup_steps: 200
+    min_lr: 1.0e-6
+
+loss:
+  name: WeightedSumLoss
+  args:
+    terms:
+      - name: SGCSScore
+        weight: 0.8
+        log_key: sgcs
+        transform: one_minus
+      - name: GCSScore
+        weight: 0.2
+        log_key: gcs
+        transform: one_minus
+      - name: MaskedMSE
+        weight: 0.1
+        log_key: mse
+
+callbacks:
+  - name: MLflowCallback
+  - name: CheckpointCallback
+    args:
+      save_root_dir: save_model
+      save_dir_name: null
+      keep_last: 1
+
+metrics:
+  - name: SGCSMetric
+    args:
+      max_SB: ${model.max_SB}
+      max_port: ${model.max_port}
+      num_layers: 4
+
+model:
+  max_SB: 19
+  max_port: 32
+  latent_dim: 64
+  encoder:
+    config:
+      name: TransformerEncoder
+      input_format: TF
+      d_embed: 128
+      final_activation: tanh
+
+    block_0:
+      name: Seq_Linear_Act
+      seq_length: ${model.max_SB}
+      in_dim: 64
+      out_dim: ${model.encoder.config.d_embed}
+      bias: false
+      activation: None
+
+    block_1:
+      name: PositionalEncoding
+      mode: sin_cos_learnable
+
+    block_2:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_3:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_4:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_5:
+      name: Reshape
+      in_shape:
+        - ${model.max_SB}
+        - ${model.encoder.config.d_embed}
+      out_shape: -1
+
+    block_6:
+      name: Linear_Act
+      in_dim: ${mul:${model.max_SB},${model.encoder.config.d_embed}} # seq_len * d_embed
+      out_dim: ${model.latent_dim} # seq_len * d_embed
+      bias: false
+      activation: None
+
+
+  decoder:
+    config:
+      name: TransformerDecoder
+      d_embed: 128
+      final_activation: tanh
+
+    block_0:
+      name: Linear_Act
+      in_dim: ${model.latent_dim}
+      out_dim: ${mul:${model.max_SB},${model.decoder.config.d_embed}} # seq_len * d_embed
+      bias: false
+      activation: None
+
+    block_1:
+      name: Reshape
+      in_shape: ${mul:${model.max_SB},${model.decoder.config.d_embed}}
+      out_shape:
+        - ${model.max_SB}
+        - ${model.decoder.config.d_embed}
+
+    block_2:
+      name: PositionalEncoding
+      mode: sin_cos_learnable
+
+    block_3:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_4:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_5:
+      name: TransformerLayer
+      mode: pre-norm
+      head_num: 4
+      bias_Q: true
+      bias_K: true
+      bias_V: true
+      bias_O: true
+      ffn_dim: 256
+      bias_1: true
+      activate: ReLU
+      bias_2: true
+
+    block_6:
+      name: Reshape
+      in_shape:
+        - ${model.max_SB}
+        - ${model.decoder.config.d_embed}
+      out_shape: -1
+
+    block_7:
+      name: Linear_Act
+      in_dim: ${mul:${model.max_SB},${model.decoder.config.d_embed}}
+      out_dim: ${mul:${mul:${model.max_SB},${model.max_port}},2}
+      bias: false
+      activation: None
+
+    block_8:
+      name: Reshape
+      in_shape: ${mul:${mul:${model.max_SB},${model.max_port}},2}
+      out_shape:
+        - ${model.max_SB}
+        - ${model.max_port}
+        - 2
+
+mlflow:
+  enable: true
+  tracking_url: http://127.0.0.1:5000
+  experiement_name: CSI_TF_test_jh
+  run_name: Testing1
