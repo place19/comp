@@ -12,6 +12,10 @@ common_lmdb_path = 'D:/cdl_lmdb/'
 PACK_FMT = '<if'
 VAL_SIZE = struct.calcsize(PACK_FMT)
 
+snr = 35
+N1 = 8
+N2 = 2
+
 commit_every = 50000
 chan_type_list = ['A', 'B', 'C', 'D', 'E']
 DS_list_1 = [100, 300]
@@ -44,7 +48,7 @@ for type in chan_type_list:
         Dat_num = Dat_load.shape[0]
         for slot_idx in range(Dat_num):
             for ly in range(4):
-                key = f'{type}|{ds}|{slot_idx:06d}|{ly}'.encode('ascii')
+                key = f'{type}|{snr}|{ds}|{N1},{N2}|{slot_idx:06d}|{ly}'.encode('ascii')
                 x = Dat_load[slot_idx, :, ly, :, :]
                 v = x.astype(np.int16, copy=False).newbyteorder('<').tobytes(order='C')
                 txn.put(key, v, overwrite=True)
@@ -87,7 +91,7 @@ for type in chan_type_list:
         Dat_num = Dat_load.shape[0]
         for slot_idx in range(Dat_num):
             for ly in range(4):
-                key = f'{type}|{ds}|{slot_idx:06d}|{ly}'.encode('ascii')
+                key = f'{type}|{snr}|{ds}|{N1},{N2}|{slot_idx:06d}|{ly}'.encode('ascii')
                 x = Dat_load[slot_idx, :, ly, :, :]
                 v = x.astype(np.int16, copy=False).newbyteorder('<').tobytes(order='C')
                 txn.put(key, v, overwrite=True)
@@ -131,7 +135,7 @@ for type in chan_type_list:
         Dat_num = Dat_load.shape[0]
         for slot_idx in range(Dat_num):
             for ly in range(4):
-                key = f'{type}|{ds}|{slot_idx:06d}|{ly}'.encode('ascii')
+                key = f'{type}|{snr}|{ds}|{N1},{N2}|{slot_idx:06d}|{ly}'.encode('ascii')
                 x = Dat_load[slot_idx, :, ly, :, :]
                 v = x.astype(np.int16, copy=False).newbyteorder('<').tobytes(order='C')
                 txn.put(key, v, overwrite=True)

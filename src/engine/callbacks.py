@@ -50,10 +50,15 @@ class MLflowCallback(Callback):
         self._run_ctx = nullcontext()
         self._log_params = lambda *args, **kwargs: None
         self._log_metrics = lambda *args, **kwargs: None
+        self._log_text = lambda *args, **kwargs: None
 
     @property
     def log_metrics(self):
         return self._log_metrics
+
+    @property
+    def log_text(self):
+        return self._log_text
 
     def on_run_start(self, *, state: Dict[str, Any], cfg: dict, model: torch.nn.Module):
         self._enabled = bool((cfg.get("mlflow") or {}).get("enable", False))
@@ -70,6 +75,7 @@ class MLflowCallback(Callback):
         self._run_ctx = mlflow.start_run(run_name=state["run_name"])
         self._log_params = mlflow.log_params
         self._log_metrics = mlflow.log_metrics
+        self._log_text = mlflow.log_text
 
         FLOPs_Params_dict = model.get_flops_params(cfg=cfg)
         prof_total = profile_totals(FLOPs_Params_dict)

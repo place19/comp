@@ -4,16 +4,18 @@ import torch
 import json
 import lmdb
 from src.utils.utils import _get
+from bisect import bisect_right
 
 class CSIDataset(torch.utils.data.Dataset):
-    def __init__(self, lmdb_path, key_list, max_SB=19, max_port=32, input_shape='TF'):
+    def __init__(self, lmdb_path, groups, prefix, max_SB=19, max_port=32, input_shape='TF'):
         self.lmdb_path = lmdb_path
-        self.key_list = key_list
+        self.groups = groups
+        self.prefix = prefix
         self.env = None
         self.max_SB = max_SB
         self.max_port = max_port
         self.input_shape = input_shape
-        self._load_key_()
+        # self._load_key_()
 
     def _ensure_env(self):
         if self.env is None:
@@ -43,23 +45,42 @@ class CSIDataset(torch.utils.data.Dataset):
                     key.append(k)
 
     def __len__(self):
-        return len(self.key_list)
+        return self.prefix[-1]
 
-    def __getitem__(self, i):
+    def __getitem__(self, idx):
         self._ensure_env()
-        key_str = self.key_list[i]
-        key = f'{key_str}'.encode('ascii')
+
+        gi = bisect_right(self.prefix, idx)
+        base = self.prefix[gi-1] if gi > 0 else 0
+        local = idx - base  # 0..nslot-1
+        t, snr, ds, N1, N2, layer, nslot = self.groups[gi]
+        slot_idx = local
+        target_snr = 35
+
+        key = f'{t}|{snr}|{ds}|{N1},{N2}|{slot_idx:06d}|{layer}'
+        target_key = f'{t}|{target_snr}|{ds}|{N1},{N2}|{slot_idx:06d}|{layer}'
+
+        key = key.encode('ascii')
+        target_key = target_key.encode('ascii')
         with self.env.begin(write=False, buffers=True) as txn:
             buf = txn.get(key)
+            target_buf = txn.get(target_key)
+
             if buf is None:
                 raise KeyError(f'missing key {key!r}')
+            if target_buf is None:
+                raise KeyError(f'missing key {target_key!r}')
+            
             arr = np.frombuffer(buf, dtype='<i2').reshape([18, 32, 2])
             arr = arr.copy()
             arr_normalized = np.floor(arr.astype(np.float32) / 4) / 128
 
-            arr_target = arr_normalized.copy() # target이 필요할 때
+            arr_target = np.frombuffer(target_buf, dtype='<i2').reshape([18, 32, 2])
+            arr_target = arr_target.copy()
+            arr_target_normalized = np.floor(arr_target.astype(np.float32) / 4) / 128
+
             arr_target_pad = np.zeros([self.max_SB, self.max_port, 2], dtype=np.float32)
-            arr_target_pad[:18, :32, :] = arr_target
+            arr_target_pad[:18, :32, :] = arr_target_normalized
 
             sel_SB = np.arange(18)
             sel_port = np.arange(32)
@@ -90,29 +111,65 @@ class CSIDataset(torch.utils.data.Dataset):
 
             data = torch.from_numpy(input_concat)
             target = torch.from_numpy(arr_target_pad)
-        return data, target, SB_mask, port_mask
 
-def build_key_list(cfg: dict, split: str) -> list[str]:
+        meta = {
+            'type': t,
+            'ds': ds,
+            'N1': N1,
+            'N2': N2,
+            'input_snr': snr,
+            'target_snr': target_snr,
+            'slot_idx': slot_idx,
+            'layer': layer,
+        }
+        return data, target, SB_mask, port_mask, meta
+
+def build_key_group(cfg: dict, split: str) -> tuple[list[tuple], list]:
     meta_file_path = cfg['dataset']['meta_json_path']
     sel_data_meta = cfg['dataset'][split+'_dataset']
-    key_list = []
+
     with open(meta_file_path, 'r') as f:
         json_data = json.load(f)
 
-    for sel_meta in sel_data_meta:
-        type = sel_meta['channel']
-        ds = sel_meta['DS']
-        layer = sel_meta['layer']
-        slot_num = json_data[type]['DS'+str(ds)][split]
-        for slot_idx in range(slot_num):
-            for ly in layer:
-                key_list.append(f'{type[-1]}|{ds}|{slot_idx:06d}|{ly}')
+    train_snr = cfg['dataset']['train_snr']
+    train_N1N2 = cfg['dataset']['train_N1N2']
+    data_snr = json_data['SNR']
 
-    return key_list
+    # Check SNR and N1N2 config in dataset
+    for snr in train_snr:
+        if snr not in data_snr:
+            raise KeyError(f'missing SNR {snr!r}')
+        
+    data_N1N2 = json_data['N1N2']
+    for N1N2 in train_N1N2:
+        if N1N2 not in data_N1N2:
+            raise KeyError(f'missing N1N2 {N1N2!r}')
+        
+    # Dataset key group generation
+    groups = []
+    for snr in train_snr:
+        for N1N2 in train_N1N2:
+            N1 = N1N2[0]
+            N2 = N1N2[1]
+            for sel_meta in sel_data_meta:
+                type = sel_meta['channel']
+                ds = sel_meta['DS']
+                layer = sel_meta['layer']
+                slot_num = json_data[type]['DS'+str(ds)][split]
+                for ly in layer:
+                    groups.append((type[-1], snr, ds, N1, N2, ly, slot_num))
+
+    prefix = []
+    s = 0
+    for g in groups:
+        s += g[-1] # nslot
+        prefix.append(s)
+
+    return groups, prefix
 
 def build_dataloaders(cfg: dict, split: str, max_SB: int, max_port: int, input_shape :str):
-    keys = build_key_list(cfg=cfg, split=split)
-    dataset = CSIDataset(lmdb_path=cfg['dataset'][split+'_lmdb_path'], key_list=keys, max_SB=max_SB, max_port=max_port, input_shape=input_shape)
+    groups, prefix = build_key_group(cfg=cfg, split=split)
+    dataset = CSIDataset(lmdb_path=cfg['dataset'][split+'_lmdb_path'], groups=groups, prefix=prefix, max_SB=max_SB, max_port=max_port, input_shape=input_shape)
     dataloader = data_loader_setup(dataset, cfg=cfg, split=split)
     return dataloader
 

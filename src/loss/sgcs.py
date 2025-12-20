@@ -8,6 +8,8 @@ class SGCS_score(torch.nn.Module):
         self.max_port = max_port
 
     def forward(self, Y_pred, Y, SB_mask, port_mask, reduction: str = "mean"):
+        Y_pred = Y_pred.float()
+        Y = Y.float()
         mask = torch.reshape(SB_mask, [-1, self.max_SB, 1, 1]) * torch.reshape(
             port_mask, [-1, 1, self.max_port, 1]
         )
@@ -48,6 +50,8 @@ class GCS_score(torch.nn.Module):
         self.max_port = max_port
 
     def forward(self, Y_pred, Y, SB_mask, port_mask, reduction: str = "mean"):
+        Y_pred = Y_pred.float()
+        Y = Y.float()
         mask = torch.reshape(SB_mask, [-1, self.max_SB, 1, 1]) * torch.reshape(
             port_mask, [-1, 1, self.max_port, 1]
         )

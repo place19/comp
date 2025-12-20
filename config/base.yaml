@@ -1,7 +1,9 @@
 dataset:
-  meta_json_path: D:/csi_comp_new/src/data/meta.json
+  meta_json_path: D:/csi_comp_new_codex/src/data/meta.json
   train_lmdb_path: D:/cdl_lmdb/CDL_train
   valid_lmdb_path: D:/cdl_lmdb/CDL_valid
+  train_snr: [35]
+  train_N1N2: [[8,2]]
   train_dataset:
     - channel: CDL_A
       DS: 100

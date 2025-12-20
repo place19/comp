@@ -26,6 +26,8 @@ class Linear_Act(torch.nn.Module):
             self.act = torch.nn.ReLU()
         elif activation == 'LeakyReLU':
             self.act = torch.nn.LeakyReLU()
+        elif activation == 'SiLU':
+            self.act = torch.nn.SiLU()
         else:
             raise RuntimeError("Invalid activation function")
         
@@ -150,6 +152,8 @@ class Seq_Linear_Act(torch.nn.Module):
             self.act = torch.nn.ReLU()
         elif activation == 'LeakyReLU':
             self.act = torch.nn.LeakyReLU()
+        elif activation == 'SiLU':
+            self.act = torch.nn.SiLU()
         else:
             raise RuntimeError("Invalid activation function")
         

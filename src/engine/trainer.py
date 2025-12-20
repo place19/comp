@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import csv
+import io
 from typing import Any, Dict, List, Optional
 
 import torch
@@ -21,10 +23,14 @@ from src.utils.utils import set_seed
 def _resolve_device(cfg: dict) -> str:
     train_cfg = cfg.get("train_cfg") or {}
     gpu_idx = int(train_cfg.get("gpu_idx", -1))
-    if gpu_idx >= 0 and torch.cuda.is_available():
+    if gpu_idx >= 0:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_idx)
-        return "cuda"
-    return "cpu"
+        if torch.cuda.is_available():
+            return "cuda"
+        else:
+            return "cpu"
+    else:
+        return "cpu"
 
 
 def _encoder_input_format(cfg: dict) -> str:
@@ -88,6 +94,11 @@ def train(cfg: dict):
 
     model = CSI_Autoencoder(cfg=cfg).to(device)
     optimizer = build_optimizer(cfg, model)
+    if cfg.get('train_cfg').get('compile') is not None:
+        print('D', cfg['train_cfg']['compile']['mode'])
+        model = torch.compile(model, backend="inductor", mode=cfg['train_cfg']['compile']['mode'])
+    else:
+        pass
     criterion = build_loss(cfg).to(device)
 
     input_format = _encoder_input_format(cfg)
@@ -127,14 +138,14 @@ def train(cfg: dict):
         accum: Dict[str, float] = {}
         accum_n = 0
 
-        for i, (data, target, SB_mask, port_mask) in enumerate(train_loader):
+        for i, batch in enumerate(train_loader):
+            data, target, SB_mask, port_mask, _meta = batch
             data = data.to(device)
             target = target.to(device)
             SB_mask = SB_mask.to(device)
             port_mask = port_mask.to(device)
 
             optimizer.zero_grad(set_to_none=True)
-
             if scaler is not None:
                 with torch.cuda.amp.autocast():
                     outputs = model(data, return_dict=True)
@@ -192,6 +203,28 @@ def train(cfg: dict):
             epoch_logs["_main_score"] = result.get("main_score")
             epoch_logs["_main_metric"] = result.get("main_metric")
             log_metrics(result["logs"], step=epoch)
+
+            artifacts = result.get("artifacts") or {}
+            if mlflow_cb is not None and artifacts:
+                for artifact_name, artifact_obj in artifacts.items():
+                    try:
+                        rows = artifact_obj
+                        if not (isinstance(rows, list) and rows and isinstance(rows[0], dict)):
+                            raise TypeError(f"artifact {artifact_name} must be a list[dict]")
+
+                        # Avoid CRLF/CR translation issues when MLflow writes text on Windows.
+                        buf = io.StringIO(newline="")
+                        fieldnames = list(rows[0].keys())
+                        writer = csv.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
+                        writer.writeheader()
+                        writer.writerows(rows)
+                        mlflow_cb.log_text(
+                            buf.getvalue(),
+                            artifact_file=f"metrics/epoch_{epoch:04d}/{artifact_name}.csv",
+                        )
+                    except Exception:
+                        pass
+
             if result.get("main_metric"):
                 print(f"Validation EP:{epoch:04d} {result['main_metric']}: {result.get('main_score')}")
 

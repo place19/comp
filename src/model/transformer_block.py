@@ -94,7 +94,8 @@ class MultiHeadAttention(torch.nn.Module):
         k = torch.permute(k, [0, 2, 3, 1])
         v = torch.permute(v, [0, 2, 1, 3])
         attn_logits = torch.matmul(q, k) * self.scale
-        attn_score = torch.softmax(attn_logits, dim=-1)
+        with torch.cuda.amp.autocast(enabled=False):
+            attn_score = torch.softmax(attn_logits, dim=-1, dtype=torch.float32).to(attn_logits.dtype)
         attn_out = torch.matmul(attn_score, v)
         attn_out = torch.permute(attn_out, [0, 2, 1, 3]) # B, head_num, seq_len, head_dim -> B, seq_len, head_num, head_dim
         attn_out = torch.reshape(attn_out, [-1, self.seq_len, self.head_num * self.head_dim])
@@ -138,6 +139,8 @@ class FeedForward(torch.nn.Module):
             self.activate = torch.nn.LeakyReLU()
         elif activate == 'GELU':
             self.activate = torch.nn.GELU()
+        elif activate == 'SiLU':
+            self.activate = torch.nn.SiLU()
         else:
             raise RuntimeError("Invalid activation function")
 
