@@ -62,8 +62,21 @@ def _checkpoint_payload(
     scaler: Optional[torch.cuda.amp.GradScaler],
     state: Dict[str, Any],
 ) -> dict:
+    # torch.compile wraps the original module and prefixes parameter keys with "_orig_mod."
+    # For maximum compatibility (e.g., Torch 1.x / TorchScript export tools), save the
+    # unwrapped/original module state_dict when available.
+    state_dict_model = model
+    if hasattr(state_dict_model, "_orig_mod"):
+        state_dict_model = state_dict_model._orig_mod
+    if hasattr(state_dict_model, "module"):
+        try:
+            if isinstance(state_dict_model.module, torch.nn.Module):
+                state_dict_model = state_dict_model.module
+        except Exception:
+            pass
+
     return {
-        "model_state_dict": model.state_dict(),
+        "model_state_dict": state_dict_model.state_dict(),
         "optimizer_state_dict": optimizer.state_dict(),
         "scheduler_state_dict": getattr(scheduler, "state_dict", lambda: {})(),
         "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
